@@ -179,7 +179,7 @@ class JokeAssistant: # main JokeAssistant class to manage the UI layout
             self.punchlineButton.config(state="disabled")
 
 
-def main():
+def main(): # initialize the root window and start the app
     root = tk.Tk()
     try:
         jokes = loadJokes(JOKE_FILE)
