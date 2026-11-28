@@ -118,3 +118,159 @@ class CloudButton(tk.Canvas): # start custom canvas CloudButton class definition
             return super().configure(cnf, **kwargs)
 
     config = configure
+
+
+class MathsQuiz: # main mathsquiz application class
+    def __init__(self, root):
+        self.root = root
+        root.title("Maths Quiz")
+        root.geometry("560x530") 
+        root.configure(bg=BG_COLOUR)
+        root.resizable(False, False)
+        self.difficulty = None
+        self.score = self.questionNumber = self.correctAnswer = 0
+        self.attempt, self.awaitingNext = 1, False
+        self.container = tk.Frame(root, bg=BG_COLOUR)
+        self.container.pack(fill="both", expand=True, padx=25, pady=20)
+        self.displayMenu()
+
+    def clearScreen(self): # clear old screen widgets before switching views
+        self.root.unbind("<Return>")
+        for widget in self.container.winfo_children():
+            widget.destroy()
+
+    def makeButton(self, parent, text, command, width=240, height=88):
+        return CloudButton(parent, text, command, width, height, GREEN, GREEN_DARK, "white", "#4C5A50", (FONT, 13, "bold")) # build and display the difficulty selection menu
+
+    def makePanel(self, **pack):
+        panel = tk.Frame(self.container, bg=PANEL_COLOUR, highlightbackground=GREEN, highlightthickness=2)
+        panel.pack(fill="x", ipady=15, **pack)
+        return panel
+
+    def say(self, text, colour):
+        self.feedbackLabel.config(text=text, fg=colour)
+
+    def displayMenu(self): # build and display Difficulty selection menu
+        self.clearScreen()
+        label(self.container, "Maths Quiz", 30, True, GREEN_DARK).pack(pady=(15, 5))
+        label(self.container, "Choose a difficulty to begin", 14).pack(pady=(0, 25))
+        menu = tk.Frame(self.container, bg=BG_COLOUR)
+        menu.pack()
+        for level, text in (("Easy", "Easy  (single-digit numbers)"),
+                            ("Moderate", "Moderate  (double-digit numbers)"), # setup the active quiz question screen layout
+                            ("Advanced", "Advanced  (4-digit numbers)")):
+            self.makeButton(menu, text, lambda level=level: self.startQuiz(level), 340, 98).pack()
+        label(self.container, "10 questions  |  10 points first try  |  5 points second try", 10,
+              fg=GREEN_DARK).pack(side="bottom", pady=10)
+
+    def startQuiz(self, difficulty):
+        self.difficulty = difficulty
+        self.score = self.questionNumber = 0
+        self.buildQuizScreen()
+        self.displayProblem()
+
+    def buildQuizScreen(self): # setup the active quiz question screen layout
+        self.clearScreen()
+        topBar = tk.Frame(self.container, bg=BG_COLOUR)
+        topBar.pack(fill="x")
+        label(topBar, f"Level: {self.difficulty}", 12, True, GREEN_DARK).pack(side="left")
+        self.scoreLabel = label(topBar, "Score: 0", 12, True, GREEN_DARK)
+        self.scoreLabel.pack(side="right") # bind the enter key so users can press return to submit
+        self.progressLabel = label(topBar)
+        self.progressLabel.pack()
+        panel = self.makePanel(pady=25)
+        self.problemLabel = label(panel, size=34, bold=True, bg=PANEL_COLOUR)
+        self.problemLabel.pack(pady=10)
+        self.attemptLabel = label(panel, size=11, fg=GREEN_DARK, bg=PANEL_COLOUR)
+        self.attemptLabel.pack() # check user answer and award points based on attempt count
+        self.answerEntry = tk.Entry(self.container, font=(FONT, 22), justify="center", width=10,
+                                    bg="white", fg=TEXT_COLOUR, relief="solid", bd=1)
+        self.answerEntry.pack(pady=5)
+        self.feedbackLabel = label(self.container, size=13, bold=True, wraplength=480, height=2)
+        self.feedbackLabel.pack(pady=5)
+        self.submitButton = self.makeButton(self.container, "Submit", self.submitAnswer, 230, 88)
+        self.submitButton.pack(pady=5)
+        self.root.bind("<Return>", self.submitAnswer) # bind the enter key so users can press return to submit
+
+    def randomInt(self):
+        return random.randint(*DIFFICULTIES[self.difficulty])
+
+    def decideOperation(self):
+        return random.choice(["+", "-"])
+
+    def displayProblem(self):
+        self.questionNumber += 1
+        self.attempt, self.awaitingNext = 1, False
+        num1, num2, operator = self.randomInt(), self.randomInt(), self.decideOperation()
+        self.correctAnswer = num1 + num2 if operator == "+" else num1 - num2
+        self.problemLabel.config(text=f"{num1} {operator} {num2} =")
+        self.progressLabel.config(text=f"Question {self.questionNumber} of {TOTAL_QUESTIONS}")
+        self.attemptLabel.config(text="Attempt 1 of 2")
+        self.feedbackLabel.config(text="")
+        self.submitButton.config(text="Submit") # calculate final letter grade based on total score
+        self.answerEntry.config(state="normal")
+        self.answerEntry.delete(0, tk.END)
+        self.answerEntry.focus_set()
+
+    def isCorrect(self, userAnswer):
+        return userAnswer == self.correctAnswer
+
+    def submitAnswer(self, event=None): # check user answer and award points based on user attempts
+        if self.awaitingNext:
+            if self.questionNumber < TOTAL_QUESTIONS:
+                self.displayProblem()
+            else:
+                self.displayResults()
+            return
+        try:
+            userAnswer = int(self.answerEntry.get().strip())
+        except ValueError:
+            self.say("Please enter a whole number.", WRONG_COLOUR)
+            return
+        if self.isCorrect(userAnswer): 
+            points = 10 if self.attempt == 1 else 5
+            self.score += points
+            self.say(f"Correct!  +{points} points", CORRECT_COLOUR)
+            self.finishQuestion()
+        elif self.attempt == 1:
+            self.attempt = 2
+            self.attemptLabel.config(text="Attempt 2 of 2")
+            self.say("Not quite - have another go!", WRONG_COLOUR)
+            self.answerEntry.delete(0, tk.END)
+            self.answerEntry.focus_set()
+        else:
+            self.say(f"Wrong. The correct answer was {self.correctAnswer}.", WRONG_COLOUR)
+            self.finishQuestion()
+
+    def finishQuestion(self):
+        self.scoreLabel.config(text=f"Score: {self.score}")
+        self.awaitingNext = True
+        self.answerEntry.config(state="disabled")
+        self.submitButton.config(text="Next Question" if self.questionNumber < TOTAL_QUESTIONS else "See Results")
+
+    def getGrade(self): # calculate final letter grade based on total score
+        return next(grade for cutoff, grade in GRADES if self.score >= cutoff)
+
+    def displayResults(self): # display the final result
+        self.clearScreen()
+        grade = self.getGrade()
+        label(self.container, "Quiz Complete!", 28, True, GREEN_DARK).pack(pady=(20, 10))
+        panel = self.makePanel(pady=15)
+        label(panel, f"Final score: {self.score} / 100", 24, True, bg=PANEL_COLOUR).pack(pady=(10, 5))
+        label(panel, f"Grade: {grade}", 36, True, GREEN, PANEL_COLOUR).pack(pady=5)
+        label(panel, f"Difficulty: {self.difficulty}", 12, fg=GREEN_DARK, bg=PANEL_COLOUR).pack()
+        self.root.update_idletasks()
+        if messagebox.askyesno("Play again?", f"You scored {self.score}/100 (grade {grade}).\n\nWould you like to play again?"):
+            self.displayMenu()
+        else:
+            self.root.destroy()
+
+
+def main(): # initialize the root window and start the app
+    root = tk.Tk()
+    MathsQuiz(root)
+    root.mainloop()
+
+
+if __name__ == "__main__": 
+    main()
