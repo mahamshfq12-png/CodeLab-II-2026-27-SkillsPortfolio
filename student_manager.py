@@ -40,8 +40,6 @@ SORT_KEYS = {  # define lambda sorting keys or table columns
     "grade": lambda s: -s.percentage,
 }
 
-
-
 @dataclass # dataclass blueprint representing in individual student record
 class Student:
     code: str
