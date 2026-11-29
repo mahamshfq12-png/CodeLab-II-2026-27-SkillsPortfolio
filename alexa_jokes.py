@@ -134,10 +134,13 @@ class CloudButton(tk.Canvas):
 class JokeAssistant: # main JokeAssistant class to manage the UI layout
     def __init__(self, root, jokes):
         self.root, self.jokes, self.currentJoke = root, jokes, None
+        self.typingJobs = {}
+        self.jokeCount = 0
         root.title("Alexa Tell Me a Joke")
         root.geometry("620x690")
         root.configure(bg=NAVY)
         root.resizable(False, False)
+        self.setIcon()
         tk.Label(root, text="Alexa, Tell Me a Joke", font=(FONT, 24, "bold"),
                  bg=NAVY, fg=POWDER_BLUE).pack(pady=(20, 10))
         card = tk.Frame(root, bg=NAVY_LIGHT, highlightbackground=POWDER_BLUE, highlightthickness=2) # create container card frame for the joke text
@@ -148,6 +151,8 @@ class JokeAssistant: # main JokeAssistant class to manage the UI layout
         self.setupLabel.pack(padx=15, pady=(15, 5))
         self.punchlineLabel = tk.Label(card, text="", font=(FONT, 16, "bold italic"), fg=WHITE_BLUE, **options)  # label widget to show the hidden punchline
         self.punchlineLabel.pack(padx=15, pady=(5, 15))
+        self.counterLabel = tk.Label(root, text="", font=(FONT, 11), bg=NAVY, fg=POWDER_DARK)
+        self.counterLabel.pack()
         buttons = tk.Frame(root, bg=NAVY)
         buttons.pack(pady=15)
         make = lambda text, command, width, height: CloudButton(
@@ -166,17 +171,57 @@ class JokeAssistant: # main JokeAssistant class to manage the UI layout
             self.tellButton.config(state="disabled")
             self.setupLabel.config(text="No jokes found in randomJokes.txt")
 
+    def setIcon(self):  # draw a small navy and blue smiley icon for the window
+        self.icon = tk.PhotoImage(width=32, height=32)
+        self.icon.put(NAVY, to=(0, 0, 32, 32))
+        for x in range(32):
+            for y in range(32):
+                if (x - 16) ** 2 + (y - 16) ** 2 <= 13 ** 2:
+                    self.icon.put(POWDER_BLUE, (x, y))
+        self.icon.put(NAVY, to=(10, 11, 13, 15))
+        self.icon.put(NAVY, to=(19, 11, 22, 15))
+        for x in range(9, 24):
+            self.icon.put(NAVY, to=(x, 23 - (x - 16) ** 2 // 12, x + 1, 25 - (x - 16) ** 2 // 12))
+        self.root.iconphoto(True, self.icon)
+
     def tellJoke(self): # method to randomly pick a new joke without repeating
         self.currentJoke = random.choice([joke for joke in self.jokes if joke != self.currentJoke] or self.jokes)
-        self.setupLabel.config(text=self.currentJoke[0])
-        self.punchlineLabel.config(text="")
-        self.punchlineButton.config(state="normal")
-        self.nextButton.config(state="normal")
+        self.jokeCount += 1
+        self.counterLabel.config(text=f"Joke {self.jokeCount}")
+        self.typeText(self.setupLabel, "")
+        self.typeText(self.punchlineLabel, "")
+        self.tellButton.config(state="disabled")
+        self.punchlineButton.config(state="disabled")
+        self.nextButton.config(state="disabled")
+        self.thinking(0)
 
     def showPunchline(self):
         if self.currentJoke:
-            self.punchlineLabel.config(text=self.currentJoke[1])
+            self.typeText(self.punchlineLabel, self.currentJoke[1])
             self.punchlineButton.config(state="disabled")
+
+    def typeText(self, label, text, index=0):  # type the text out one letter at a time
+        if index == 0 and label in self.typingJobs:
+            self.root.after_cancel(self.typingJobs[label])  # stop any older animation on this label
+        label.config(text=text[:index])
+        if index < len(text):
+            self.typingJobs[label] = self.root.after(40, self.typeText, label, text, index + 1)
+
+    def thinking(self, step):  # show Thinking with moving dots, then start the joke
+        if step < 6:
+            self.setupLabel.config(text="Thinking" + "." * (step % 3 + 1))
+            self.root.after(250, self.thinking, step + 1)
+        else:
+            self.typeText(self.setupLabel, self.currentJoke[0])
+            self.tellButton.config(state="normal")
+            self.punchlineButton.config(state="normal")
+            self.nextButton.config(state="normal")
+
+    def fadeIn(self, label, step=0):  # make the text fade in from dark blue to light blue
+        shades = ["#3F5F8A", "#6C8DB0", "#9CC3D6", "#C8E6EE", WHITE_BLUE]
+        label.config(fg=shades[step])
+        if step < len(shades) - 1:
+            self.root.after(150, self.fadeIn, label, step + 1)
 
 
 def main(): # initialize the root window and start the app
