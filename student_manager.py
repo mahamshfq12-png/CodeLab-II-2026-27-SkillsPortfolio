@@ -92,3 +92,215 @@ def loadStudents(filename):  # funbction to load and parse student records from 
     if expectedCount is not None and expectedCount != len(students):
         warnings.append(f"The file says {expectedCount} students but {len(students)} were loaded.")
     return students, warnings
+
+BLOB_STYLES = [(2.7, 0.045, 3, 0.9), (2.5, 0.05, 2, 0.3), (2.9, 0.04, 3, 3.5)]
+
+
+class CloudButton(tk.Canvas): # start custom CloudButton class definition
+    HOVER_LIFT = 4
+    PRESS_SINK = 2
+    created = 0
+
+    def __init__(self, parent, text, command, width, height, fill, hoverFill, textColour, shadowColour, font):
+        self.base = parent.cget("bg")
+        super().__init__(parent, width=width, height=height, bg=self.base, highlightthickness=0, bd=0, cursor="hand2")
+        self.command, self.buttonState, self.pressed, self.faceOffset = command, "normal", False, 0
+        fade = lambda colour, amount: self.mix(colour, self.base, amount)
+        self.colours = {
+            "normal": (fill, textColour, shadowColour),
+            "hover": (hoverFill, textColour, fade(shadowColour, 0.35)),
+            "disabled": (fade(fill, 0.6), fade(textColour, 0.4), fade(shadowColour, 0.7)),
+        }
+        x, y = width / 2, height - 9
+        self.shadowRings = [
+            self.create_oval(x - width * 0.42 * k, y - 6 * k, x + width * 0.42 * k, y + 6 * k, outline="")
+            for k in (1 - i * 0.12 for i in range(7))
+        ]
+        roundness, wobble, lobes, turn = BLOB_STYLES[CloudButton.created % 3]
+        CloudButton.created += 1
+        raw = []
+        for i in range(32):   # generate smooth organic blob curves using sine wave maths
+            angle = 2 * math.pi * i / 32
+            radius = 1 + wobble * math.sin(lobes * angle + turn)
+            raw.append([math.copysign(abs(f(angle)) ** (2 / roundness), f(angle)) * radius for f in (math.cos, math.sin)])
+        xs, ys = zip(*raw)
+        blobHeight = height - 24
+        points = [
+            value for px, py in raw for value in (
+                3 + (px - min(xs)) / (max(xs) - min(xs)) * (width - 6),
+                4 + (py - min(ys)) / (max(ys) - min(ys)) * blobHeight)
+        ]
+        self.create_polygon(points, smooth=True, splinesteps=30, outline="", tags=("cloud", "face"))
+        self.create_text(width / 2, 4 + blobHeight / 2, text=text, font=font, tags=("label", "face"))
+        self.refresh("normal")
+        self.bind("<Enter>", self.onEnter)
+        self.bind("<Leave>", self.onLeave)
+        self.bind("<ButtonPress-1>", self.onPress)
+        self.bind("<ButtonRelease-1>", self.onRelease)
+
+    def mix(self, colour1, colour2, amount):
+        rgb = lambda colour: [v // 256 for v in self.winfo_rgb(colour)] # inline colour mixing using lambda function
+        return "#%02x%02x%02x" % tuple(round(a + (b - a) * amount) for a, b in zip(rgb(colour1), rgb(colour2)))
+
+    def refresh(self, mode):
+        fill, textColour, shadow = self.colours["disabled" if self.buttonState == "disabled" else mode]
+        self.itemconfigure("cloud", fill=fill)
+        self.itemconfigure("label", fill=textColour)
+        for i, ring in enumerate(self.shadowRings):
+            self.itemconfigure(ring, fill=self.mix(self.base, shadow, 0.9 * (i + 1) / 7))
+
+    def shift(self, target):
+        self.move("face", 0, target - self.faceOffset)
+        self.faceOffset = target
+
+    def onEnter(self, event):     # handle mouse enter event
+        if self.buttonState == "normal":
+            self.refresh("hover")
+            self.shift(-self.HOVER_LIFT)
+
+    def onLeave(self, event):     # handle mouse leave event
+        self.refresh("normal")
+        self.shift(0)
+
+    def onPress(self, event):     # handle mouse press event
+        if self.buttonState == "normal":
+            self.pressed = True
+            self.shift(self.PRESS_SINK)
+
+    def onRelease(self, event):   # handle mouse release event
+        if not self.pressed:
+            return
+        self.pressed = False
+        inside = 0 <= event.x <= int(self.cget("width")) and 0 <= event.y <= int(self.cget("height"))
+        self.refresh("hover" if inside else "normal")
+        self.shift(-self.HOVER_LIFT if inside else 0)
+        if inside:
+            self.command()
+
+    def configure(self, cnf=None, **kwargs):  # configure button options
+        if "text" in kwargs:
+            self.itemconfigure("label", text=kwargs.pop("text"))
+        if "state" in kwargs:
+            self.buttonState = kwargs.pop("state")
+            self.shift(0)
+            self.refresh("normal")
+            super().configure(cursor="hand2" if self.buttonState == "normal" else "arrow")
+        if cnf or kwargs:
+            return super().configure(cnf, **kwargs)
+
+    config = configure
+
+
+def saveStudents(filename, students):  # function to write all student records back to the text file
+    with open(filename, "w", encoding="utf-8") as file:
+        file.write(str(len(students)) + "\n")
+        for s in students:
+            marks = ",".join(str(mark) for mark in s.courseworkMarks)
+            file.write(f"{s.code},{s.name},{marks},{s.examMark}\n")
+
+
+class StudentManagerApp:  # main GUI application class for student manager
+    def __init__(self, root, students):
+        self.root, self.students = root, students
+        self.sortColumn, self.sortReverse, self.rowStudents = None, False, {}
+        root.title("Student Manager")
+        root.geometry("1100x800")
+        root.minsize(900, 780)
+        root.configure(bg=PINK)
+        self.setIcon()
+        self.buildWidgets()
+        self.showWelcome()
+
+    def setIcon(self):  # draw a small pink and black icon and use it for the window
+        self.icon = tk.PhotoImage(width=32, height=32)
+        self.icon.put(BLACK, to=(0, 0, 32, 32))
+        for x in range(32):
+            for y in range(32):
+                if (x - 16) ** 2 + (y - 16) ** 2 <= 12 ** 2:
+                    self.icon.put(PINK, (x, y))
+        self.root.iconphoto(True, self.icon)
+
+    def buildWidgets(self): # build main window layout and widgets
+        self.setupStyles()
+        header = tk.Frame(self.root, bg=BLACK)
+        header.pack(fill="x")
+        tk.Label(header, text="Student Manager", font=(FONT, 22, "bold"), bg=BLACK, fg=PINK).pack(pady=12)
+        body = tk.Frame(self.root, bg=PINK)
+        body.pack(fill="both", expand=True)
+        sidebar = tk.Frame(body, bg=PINK_DARK, width=285)
+        sidebar.pack(side="left", fill="y")
+        sidebar.pack_propagate(False)
+        self.makeButton(sidebar, "✖ Quit", self.root.destroy).pack(side="bottom", pady=(0, 6))
+        tk.Label(sidebar, text="MENU", font=(FONT, 13, "bold"), bg=PINK_DARK, fg=CHARCOAL).pack(pady=(10, 4))
+        self.makeButton(sidebar, "☰ 1. View all records", self.viewAllRecords).pack(pady=3)
+        tk.Label(sidebar, text="Select or type a name / ID:", font=(FONT, 10), bg=PINK_DARK,
+                 fg=TEXT_COLOUR).pack(anchor="w", padx=18, pady=(8, 2))
+        self.studentChoice = ttk.Combobox(sidebar, font=(FONT, 11),
+                                          values=[f"{s.code} - {s.name}" for s in self.students])
+        self.studentChoice.pack(fill="x", padx=18)
+        self.studentChoice.bind("<Return>", lambda event: self.viewIndividual())
+        self.makeButton(sidebar, "☺ 2. View individual record", self.viewIndividual).pack(pady=3)
+        self.makeButton(sidebar, "▲ 3. Highest total score", self.showHighest).pack(pady=3)
+        self.makeButton(sidebar, "▼ 4. Lowest total score", self.showLowest).pack(pady=3)
+        self.makeButton(sidebar, "⇅ 5. Sort student records", self.sortRecords).pack(pady=3)
+        self.makeButton(sidebar, "✚ 6. Add a student record", self.addStudent).pack(pady=3)
+        self.makeButton(sidebar, "✘ 7. Delete a student record", self.deleteStudent).pack(pady=3)
+        self.makeButton(sidebar, "✎ 8. Update a student record", self.updateStudent).pack(pady=3)
+        self.outputFrame = tk.Frame(body, bg=PINK)
+        self.outputFrame.pack(side="left", fill="both", expand=True, padx=15, pady=15)
+        self.statusLabel = tk.Label(self.outputFrame, text="", font=(FONT, 11, "bold"), bg=PINK, fg=PINK)
+        self.statusLabel.pack(side="bottom", anchor="w")
+        self.textFrame = tk.Frame(self.outputFrame, bg=PINK)
+        scrollbar = tk.Scrollbar(self.textFrame)
+        scrollbar.pack(side="right", fill="y")
+        self.output = tk.Text(self.textFrame, wrap="word", font=(MONO_FONT, 11), bg=ROW_EVEN, fg=TEXT_COLOUR,
+                              relief="solid", bd=1, highlightthickness=0, padx=12, pady=10,
+                              yscrollcommand=scrollbar.set, state="disabled")
+        self.output.pack(side="left", fill="both", expand=True)
+        scrollbar.config(command=self.output.yview)
+        for tag, font, colour in (("title", (FONT, 16, "bold"), BLACK),
+                                  ("heading", (MONO_FONT, 11, "bold"), BLACK),
+                                  ("summary", (MONO_FONT, 11, "bold"), CHARCOAL)):
+            self.output.tag_configure(tag, font=font, foreground=colour)
+        self.output.tag_configure("error", foreground=FAIL_TEXT)
+        self.buildTablePanel()
+
+    def buildTablePanel(self): # vuild tabletree view panel view
+        self.tableFrame = tk.Frame(self.outputFrame, bg=PINK)
+        tk.Label(self.tableFrame, text="All Student Records", font=(FONT, 16, "bold"), bg=PINK,
+                 fg=BLACK).pack(anchor="w", pady=(0, 8))
+        summaryFrame = tk.Frame(self.tableFrame, bg=BLACK)
+        summaryFrame.pack(side="bottom", fill="x", pady=(10, 0))
+        self.summaryLabel = tk.Label(summaryFrame, text="", font=(FONT, 12, "bold"), bg=BLACK, fg=PINK, pady=8)
+        self.summaryLabel.pack()
+        tk.Label(self.tableFrame, text="Click a column heading to sort  |  Double-click a student to open their full record",
+                 font=(FONT, 10), bg=PINK, fg=CHARCOAL).pack(side="bottom", anchor="w", pady=(6, 0))
+        tableHolder = tk.Frame(self.tableFrame, bg=PINK)
+        tableHolder.pack(fill="both", expand=True)
+        tableScroll = tk.Scrollbar(tableHolder)
+        tableScroll.pack(side="right", fill="y")
+        self.table = ttk.Treeview(tableHolder, style="Students.Treeview", show="headings",
+                                  columns=[column[0] for column in TABLE_COLUMNS],
+                                  selectmode="browse", yscrollcommand=tableScroll.set)
+        self.table.pack(side="left", fill="both", expand=True)
+        tableScroll.config(command=self.table.yview)
+        for columnId, heading, width, align in TABLE_COLUMNS:
+            self.table.column(columnId, width=width, minwidth=width, anchor=align, stretch=columnId == "name")
+        self.setHeadings()
+        self.table.tag_configure("even", background=ROW_EVEN)
+        self.table.tag_configure("odd", background=ROW_ODD)
+        self.table.tag_configure("fail", foreground=FAIL_TEXT)
+        self.table.bind("<Double-1>", self.openSelectedStudent)
+
+    def setupStyles(self): # configure ttk treeview styling
+        style = ttk.Style(self.root)
+        style.theme_use("clam")
+        style.configure("Students.Treeview", background=ROW_EVEN, fieldbackground=ROW_EVEN, foreground=TEXT_COLOUR,
+                        font=(FONT, 11), rowheight=32, borderwidth=1, relief="solid")
+        style.map("Students.Treeview", background=[("selected", BLACK)], foreground=[("selected", PINK)])
+        style.configure("Students.Treeview.Heading", background=BLACK, foreground=PINK,
+                        font=(FONT, 11, "bold"), relief="flat", padding=8)
+        style.map("Students.Treeview.Heading", background=[("active", CHARCOAL)])
+
+    def makeButton(self, parent, text, command, height=58):
+        return CloudButton(parent, text, command, 255, height, BLACK, CHARCOAL, PINK, "#9C5A68", (FONT, 12, "bold"))
