@@ -127,12 +127,20 @@ class MathsQuiz: # main mathsquiz application class
         root.geometry("560x530") 
         root.configure(bg=BG_COLOUR)
         root.resizable(False, False)
+        self.setIcon()
         self.difficulty = None
         self.score = self.questionNumber = self.correctAnswer = 0
         self.attempt, self.awaitingNext = 1, False
         self.container = tk.Frame(root, bg=BG_COLOUR)
         self.container.pack(fill="both", expand=True, padx=25, pady=20)
         self.displayMenu()
+
+    def setIcon(self):  # draw a green icon with a white plus sign for the window
+        self.icon = tk.PhotoImage(width=32, height=32)
+        self.icon.put(GREEN, to=(0, 0, 32, 32))
+        self.icon.put("white", to=(14, 6, 18, 26))
+        self.icon.put("white", to=(6, 14, 26, 18))
+        self.root.iconphoto(True, self.icon)
 
     def clearScreen(self): # clear old screen widgets before switching views
         self.root.unbind("<Return>")
@@ -160,6 +168,7 @@ class MathsQuiz: # main mathsquiz application class
                             ("Moderate", "Moderate  (double-digit numbers)"), # setup the active quiz question screen layout
                             ("Advanced", "Advanced  (4-digit numbers)")):
             self.makeButton(menu, text, lambda level=level: self.startQuiz(level), 340, 98).pack()
+        self.makeButton(menu, "Quit", self.root.destroy, 340, 70).pack()
         label(self.container, "10 questions  |  10 points first try  |  5 points second try", 10,
               fg=GREEN_DARK).pack(side="bottom", pady=10)
 
